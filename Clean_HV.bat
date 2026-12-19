@@ -20,19 +20,38 @@ echo Current Directory: "%~dp0"
 set "ROOT=%~dp0"
 set "FOUND_GAME_EXE=N"
 
-for /r "%ROOT%" %%i in (*.exe) do (
-    echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-    if errorlevel 1 (
-        if %%~zi GEQ 125829120 (
-            set "FOUND_GAME_EXE=Y"
-            set "GAME_EXE_NAME=%%i"
-        )
+set "COMMON_FILES=winmm.dll version.dll dinput8.dll DenuvOwO.dll DenuvOwO.ini coldloader.dll coldloader.ini load.txt reflex.dll reflex.ini reflex_amd reflex_intel watchdog.exe token_amd token_intel baselib.dll"
+set "COMMON_FOLDERS=driver_amd driver_intel coldclient"
+set "STEAM_FILES=steamclient64.dll steamclient.dll steamclient_loader.exe ColdClientLoader.ini"
+set "STEAM_FOLDERS=steam_settings"
+set "EA_FILES=preloader_l.dll anadius64.dll anadius.cfg dbdata.dll"
+set "UBI_FILES=dbdata.dll uplay_r264.dll upc_r2_loader64.dll uplay_r2_loader64.dll uplay_r2_loader64.ini upc_r2_loader64.ini upc_r2.ini"
+
+set "ALL_CACHE=%TEMP%\hv_all_items.txt"
+set "SCAN_PATTERNS=%TEMP%\hv_scan_patterns.txt"
+
+echo Scanning game directory (single pass)...
+(
+    echo .exe
+    echo .bin
+    for %%f in (%COMMON_FILES% %COMMON_FOLDERS% %STEAM_FILES% %STEAM_FOLDERS% %EA_FILES% %UBI_FILES%) do @echo \%%f
+) > "%SCAN_PATTERNS%"
+dir /s /b /a "%ROOT%" 2>nul | findstr /i /l /e /g:"%SCAN_PATTERNS%" | findstr /i /v /l /c:"\\HV Backup\\" > "%ALL_CACHE%"
+
+for /f "delims=" %%i in ('findstr /i /l /e /c:".exe" "%ALL_CACHE%"') do (
+    if %%~zi GEQ 125829120 (
+        set "FOUND_GAME_EXE=Y"
+        set "GAME_EXE_NAME=%%i"
+        goto :FoundExe
     )
 )
+:FoundExe
+del "%SCAN_PATTERNS%" >nul 2>&1
 
 if "%FOUND_GAME_EXE%"=="N" (
     echo [ERROR] No large game executable ^(^>^=120MB^) found in this folder or its subfolders.
     echo Cleanup operation aborted to prevent accidental changes in the wrong directory.
+    del "%ALL_CACHE%" >nul 2>&1
     pause
     exit /b
 )
@@ -49,31 +68,26 @@ echo    [4] All platforms
 echo    [5] Common files only
 
 set /p "PLATFORM=Enter choice (1-5): "
-set "COMMON_FILES=winmm.dll version.dll dinput8.dll DenuvOwO.dll DenuvOwO.ini coldloader.dll coldloader.ini load.txt reflex.dll reflex.ini reflex_amd reflex_intel watchdog.exe DenuvOwO_AMD.bin DenuvOwO_INTEL.bin token_amd token_intel baselib.dll"
-set "COMMON_FOLDERS=driver_amd driver_intel coldclient"
 set "PLATFORM_FILES="
 set "PLATFORM_FOLDERS="
 
 if "%PLATFORM%"=="1" (
-    set "PLATFORM_FILES=steamclient64.dll steamclient.dll steamclient_loader.exe ColdClientLoader.ini"
-    set "PLATFORM_FOLDERS=steam_settings"
+    set "PLATFORM_FILES=%STEAM_FILES%"
+    set "PLATFORM_FOLDERS=%STEAM_FOLDERS%"
 )
 
-if "%PLATFORM%"=="2" (
-    set "PLATFORM_FILES=preloader_l.dll anadius64.dll anadius.cfg dbdata.dll"
-)
+if "%PLATFORM%"=="2" set "PLATFORM_FILES=%EA_FILES%"
 
-if "%PLATFORM%"=="3" (
-    set "PLATFORM_FILES=dbdata.dll uplay_r264.dll upc_r2_loader64.dll uplay_r2_loader64.dll uplay_r2_loader64.ini upc_r2_loader64.ini upc_r2.ini"
-)
+if "%PLATFORM%"=="3" set "PLATFORM_FILES=%UBI_FILES%"
 
 if "%PLATFORM%"=="4" (
-    set "PLATFORM_FILES=steamclient64.dll steamclient.dll steamclient_loader.exe ColdClientLoader.ini preloader_l.dll anadius64.dll anadius.cfg dbdata.dll uplay_r264.dll upc_r2_loader64.dll uplay_r2_loader64.dll uplay_r2_loader64.ini upc_r2_loader64.ini upc_r2.ini"
-    set "PLATFORM_FOLDERS=steam_settings"
+    set "PLATFORM_FILES=%STEAM_FILES% %EA_FILES% %UBI_FILES%"
+    set "PLATFORM_FOLDERS=%STEAM_FOLDERS%"
 )
 
 if not "%PLATFORM%"=="1" if not "%PLATFORM%"=="2" if not "%PLATFORM%"=="3" if not "%PLATFORM%"=="4" if not "%PLATFORM%"=="5" (
     echo Invalid platform selection.
+    del "%ALL_CACHE%" >nul 2>&1
     pause
     exit /b
 )
@@ -81,6 +95,7 @@ if not "%PLATFORM%"=="1" if not "%PLATFORM%"=="2" if not "%PLATFORM%"=="3" if no
 set /p "CONFIRM=Are you sure you are in the correct folder? (Y/N): "
 if /i "!CONFIRM!" neq "Y" (
     echo Operation cancelled by user.
+    del "%ALL_CACHE%" >nul 2>&1
     pause
     exit /b
 )
@@ -88,79 +103,41 @@ if /i "!CONFIRM!" neq "Y" (
 set /p "CONFIRM2=This will DELETE HV related files (IT WON'T backup). ARE YOU ABSOLUTELY SURE? (Y/N): "
 if /i "!CONFIRM2!" neq "Y" (
     echo Cleanup cancelled on second confirmation.
+    del "%ALL_CACHE%" >nul 2>&1
     pause
     exit /b
 )
 
 set "LIST_FILE=%TEMP%\hv_cleanup_list.txt"
-if exist "%LIST_FILE%" del "%LIST_FILE%" >nul
+set "FILE_PATTERNS=%TEMP%\hv_file_patterns.txt"
+set "FOLDER_PATTERNS=%TEMP%\hv_folder_patterns.txt"
 
-echo.
-echo Scanning for common files...
-for %%f in (%COMMON_FILES%) do (
-    for /r "%ROOT%" %%i in (%%f) do (
-        echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-        if errorlevel 1 (
-            if exist "%%~fi" echo %%~fi>> "%LIST_FILE%"
-        )
-    )
+del "%LIST_FILE%" "%FILE_PATTERNS%" "%FOLDER_PATTERNS%" >nul 2>&1
+
+(for %%f in (%COMMON_FILES% %PLATFORM_FILES%) do @echo \%%f) > "%FILE_PATTERNS%"
+(for %%d in (%COMMON_FOLDERS% %PLATFORM_FOLDERS%) do @echo \%%d) > "%FOLDER_PATTERNS%"
+
+setlocal DisableDelayedExpansion
+(
+    for /f "delims=" %%P in ('findstr /i /l /e /g:"%FILE_PATTERNS%" "%ALL_CACHE%"') do @if not exist "%%P\" echo %%P
+    for /f "delims=" %%P in ('findstr /i /r /c:"\\DenuvOwO_AMD[^\\]*\.bin$" /c:"\\DenuvOwO_INTEL[^\\]*\.bin$" "%ALL_CACHE%"') do @if not exist "%%P\" echo %%P
+    for /f "delims=" %%P in ('findstr /i /l /e /g:"%FOLDER_PATTERNS%" "%ALL_CACHE%"') do @if exist "%%P\" echo %%P
+) > "%LIST_FILE%"
+endlocal
+
+del "%FILE_PATTERNS%" "%FOLDER_PATTERNS%" "%ALL_CACHE%" >nul 2>&1
+
+set "FOUND_ANY=N"
+if exist "%LIST_FILE%" (
+    for %%A in ("%LIST_FILE%") do if %%~zA GTR 0 set "FOUND_ANY=Y"
 )
 
-echo.
-echo Scanning for common DenuvOwO tokens...
-for /r "%ROOT%" %%i in (DenuvOwO_AMD*.bin) do (
-    echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-    if errorlevel 1 (
-        if exist "%%~fi" echo %%~fi>> "%LIST_FILE%"
-    )
-)
-
-for /r "%ROOT%" %%i in (DenuvOwO_INTEL*.bin) do (
-    echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-    if errorlevel 1 (
-        if exist "%%~fi" echo %%~fi>> "%LIST_FILE%"
-    )
-)
-
-if defined PLATFORM_FILES (
+if "%FOUND_ANY%"=="N" (
     echo.
-    echo Scanning for platform specific files...
-    for %%f in (!PLATFORM_FILES!) do (
-        for /r "%ROOT%" %%i in (%%f) do (
-            echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-            if errorlevel 1 (
-                if exist "%%~fi" echo %%~fi>> "%LIST_FILE%"
-            )
-        )
-    )
-)
-
-echo.
-echo Scanning for common folders...
-for %%d in (%COMMON_FOLDERS%) do (
-    for /d /r "%ROOT%" %%i in (*) do (
-        if /i "%%~nxi"=="%%d" (
-            echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-            if errorlevel 1 (
-                if exist "%%~fi\" echo %%~fi>> "%LIST_FILE%"
-            )
-        )
-    )
-)
-
-if defined PLATFORM_FOLDERS (
-    echo.
-    echo Scanning for platform specific folders...
-    for %%d in (!PLATFORM_FOLDERS!) do (
-        for /d /r "%ROOT%" %%i in (*) do (
-            if /i "%%~nxi"=="%%d" (
-                echo "%%~fi" | findstr /i /c:"\HV Backup\" >nul
-                if errorlevel 1 (
-                    if exist "%%~fi\" echo %%~fi>> "%LIST_FILE%"
-                )
-            )
-        )
-    )
+    echo No matching HV/DenuvOwO files or folders were found.
+    del "%LIST_FILE%" >nul 2>&1
+    pause
+    exit /b
 )
 
 echo.
